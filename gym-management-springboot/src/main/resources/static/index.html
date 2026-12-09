@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gym Management</title>
+<style>
+  body{font-family:Arial,sans-serif;margin:0;background:#f5f6f8;color:#222}
+  header{background:#1f2937;color:#fff;padding:14px 24px}
+  main{max-width:1100px;margin:0 auto;padding:16px 24px}
+  section{background:#fff;border-radius:8px;padding:16px;margin-bottom:20px;box-shadow:0 1px 3px #0002}
+  h2{margin-top:0}
+  table{border-collapse:collapse;width:100%}
+  th,td{border-bottom:1px solid #e5e7eb;padding:6px 8px;text-align:left;font-size:14px;vertical-align:top}
+  th{background:#f3f4f6}
+  input,select,button{padding:6px 8px;margin:2px 4px 2px 0;font-size:14px}
+  button{cursor:pointer}
+  #msg{padding:10px;border-radius:6px;margin-bottom:16px;display:none}
+  .ok{background:#e6f6ea;color:#14532d}.err{background:#fde8e8;color:#7f1d1d}
+  .cards{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+  .card{background:#f3f4f6;border-radius:8px;padding:10px 16px;min-width:140px}
+  .card b{display:block;font-size:20px}
+</style>
+</head>
+<body>
+<header><h1 style="margin:0;font-size:22px">Gym Management</h1></header>
+<main>
+  <div id="msg"></div>
+
+  <section>
+    <h2>Dashboard</h2>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section>
+    <h2>Members</h2>
+    <form id="memberForm">
+      <input id="mName" placeholder="Name" required>
+      <input id="mPhone" placeholder="10-digit phone" required>
+      <input id="mEmail" type="email" placeholder="Email" required>
+      <select id="mPlan"></select>
+      <button>Add member</button>
+    </form>
+    <p>
+      <button id="showAll" type="button">Show all</button>
+      Expiring within <input id="days" type="number" value="7" min="0" style="width:60px"> days
+      <button id="showExp" type="button">Show</button>
+    </p>
+    <table>
+      <thead><tr><th>ID</th><th>Name</th><th>Phone</th><th>Email</th><th>Plan</th><th>Valid till</th><th>Status</th><th>Trainer</th><th>Actions</th></tr></thead>
+      <tbody id="mbody"></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Trainers</h2>
+    <form id="trainerForm">
+      <input id="tName" placeholder="Name" required>
+      <input id="tSpec" placeholder="Specialization" required>
+      <input id="tPhone" placeholder="Phone">
+      <button>Add trainer</button>
+    </form>
+    <table>
+      <thead><tr><th>ID</th><th>Name</th><th>Specialization</th><th>Phone</th><th></th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Payments</h2>
+    <table>
+      <thead><tr><th>ID</th><th>Member</th><th>Plan</th><th>Amount (Rs.)</th><th>Date</th></tr></thead>
+      <tbody id="pbody"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+let plans = [], trainers = [], memberView = 'api/members';
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) {
+    let m = 'Error ' + r.status;
+    try { const j = await r.json(); m = j.message || m; } catch (e) {}
+    throw new Error(m);
+  }
+  return r.status === 204 ? null : r.json();
+}
+const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+function msg(text, isErr) {
+  const el = $('#msg');
+  el.textContent = text;
+  el.className = isErr ? 'err' : 'ok';
+  el.style.display = 'block';
+  setTimeout(() => el.style.display = 'none', 4000);
+}
+async function run(fn, okText) {
+  try { await fn(); if (okText) msg(okText); await loadAll(); }
+  catch (e) { msg(e.message, true); }
+}
+
+function row(tbody, cells) {
+  const tr = document.createElement('tr');
+  cells.forEach(c => {
+    const td = document.createElement('td');
+    if (c instanceof Node) td.appendChild(c); else td.textContent = c == null ? '-' : c;
+    tr.appendChild(td);
+  });
+  tbody.appendChild(tr);
+}
+function btn(label, fn) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = fn; return b; }
+function planSelect() {
+  const s = document.createElement('select');
+  plans.forEach(p => s.add(new Option(`${p.name} (Rs.${p.price})`, p.name)));
+  return s;
+}
+function trainerSelect(current) {
+  const s = document.createElement('select');
+  trainers.forEach(t => s.add(new Option(`${t.name}`, t.id)));
+  if (current) s.value = current;
+  return s;
+}
+
+async function loadMembers() {
+  const list = await api(memberView);
+  const tb = $('#mbody'); tb.innerHTML = '';
+  list.forEach(m => {
+    const act = document.createElement('div');
+    const ps = planSelect(), ts = trainerSelect(m.trainerId);
+    act.append(ps,
+      btn('Renew', () => run(() => api(`api/members/${m.id}/renew`, json('POST', { plan: ps.value })), 'Membership renewed')),
+      document.createElement('br'), ts,
+      btn('Assign', () => { if (!ts.value) return msg('Add a trainer first', true);
+        run(() => api(`api/members/${m.id}/trainer/${ts.value}`, { method: 'PUT' }), 'Trainer assigned'); }),
+      btn('Delete', () => { if (confirm('Delete this member?')) run(() => api(`api/members/${m.id}`, { method: 'DELETE' }), 'Member deleted'); }));
+    row(tb, [m.id, m.name, m.phone, m.email, m.plan, m.endDate, m.active ? 'Active' : 'Expired', m.trainerName, act]);
+  });
+}
+async function loadTrainers() {
+  trainers = await api('api/trainers');
+  const tb = $('#tbody'); tb.innerHTML = '';
+  trainers.forEach(t => row(tb, [t.id, t.name, t.specialization, t.phone,
+    btn('Delete', () => { if (confirm('Delete this trainer?')) run(() => api(`api/trainers/${t.id}`, { method: 'DELETE' }), 'Trainer deleted'); })]));
+}
+async function loadReports() {
+  const s = await api('api/reports/summary');
+  $('#cards').innerHTML = '';
+  [['Total revenue (Rs.)', s.totalRevenue], ['Members', s.totalMembers], ['Active', s.activeMembers], ['Expired', s.expiredMembers]]
+    .forEach(([k, v]) => { const d = document.createElement('div'); d.className = 'card';
+      const b = document.createElement('b'); b.textContent = v; d.append(b, k); $('#cards').appendChild(d); });
+  const pay = await api('api/reports/payments');
+  const tb = $('#pbody'); tb.innerHTML = '';
+  pay.forEach(p => row(tb, [p.id, p.memberName, p.plan, p.amount, p.paidOn]));
+}
+async function loadAll() { await loadTrainers(); await loadMembers(); await loadReports(); }
+
+$('#memberForm').onsubmit = e => { e.preventDefault();
+  run(() => api('api/members', json('POST', { name: $('#mName').value, phone: $('#mPhone').value,
+    email: $('#mEmail').value, plan: $('#mPlan').value })), 'Member added').then(() => $('#memberForm').reset()); };
+$('#trainerForm').onsubmit = e => { e.preventDefault();
+  run(() => api('api/trainers', json('POST', { name: $('#tName').value, specialization: $('#tSpec').value,
+    phone: $('#tPhone').value })), 'Trainer added').then(() => $('#trainerForm').reset()); };
+$('#showAll').onclick = () => { memberView = 'api/members'; run(async () => {}); };
+$('#showExp').onclick = () => { memberView = 'api/members/expiring?days=' + ($('#days').value || 0); run(async () => {}); };
+
+(async () => {
+  try {
+    plans = await api('api/plans');
+    plans.forEach(p => $('#mPlan').add(new Option(`${p.name} - ${p.months} mo - Rs.${p.price}`, p.name)));
+    await loadAll();
+  } catch (e) { msg(e.message, true); }
+})();
+</script>
+</body>
+</html>
