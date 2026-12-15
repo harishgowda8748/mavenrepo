@@ -1,4 +1,4 @@
-# Gym Management (Spring Boot 3, Java 17, Maven)
+# Gym Management (Spring Boot 3, Java 17, Maven) webhook meta
 
 Members, trainers, plans, renewals, expiry alerts, payments and revenue.
 Layers: controller -> service -> repository (Spring Data JPA) -> database.
